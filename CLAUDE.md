@@ -42,7 +42,15 @@ GET https://popcondplay.ustraticket.com/api/public/product/ticket/turn/info
 python3 watch.py           # 계속 감시 (launchd가 이 모드로 실행)
 python3 watch.py --once    # 1회 확인 후 state.json 저장
 python3 watch.py --test    # 디스코드 테스트 메시지
+python3 watch.py --test-vacancy  # 빈자리 알림 예시 메시지 (레이아웃 확인용)
 ```
+
+`.env` 설정:
+- `DISCORD_WEBHOOK_URL` — 디스코드 웹훅 (필수)
+- `REPORT_DAYS` — 테스트용. N>0이면 매 확인마다 오늘부터 N일치 회차 현황(❌매진/✅가능)을 전송. 평소엔 `0`
+- `.env` 수정 후에는 launchd 재시작 필요
+
+빈자리 알림에는 예매 페이지 링크(`[예매하러 가기]`)가 붙는다. 특정 회차로 바로 가는 딥링크 형식은 미확인이라 예매 페이지까지만 연결된다.
 
 ## 운영 (launchd)
 

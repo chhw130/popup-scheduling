@@ -5,6 +5,7 @@
   export DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/...'
   python3 watch.py            # 계속 감시
   python3 watch.py --test     # 디스코드 알림 테스트 1회
+  python3 watch.py --test-vacancy  # 빈자리 알림 예시 메시지 전송
   python3 watch.py --once     # 1회 확인 (GitHub Actions용, state.json에 상태 저장)
 """
 import json
@@ -85,6 +86,36 @@ def notify(text):
 
 
 STATE_FILE = os.environ.get("STATE_FILE", "state.json")
+# 테스트용: N>0이면 매 확인마다 오늘부터 N일치 회차 현황을 디스코드로 보냄 (.env에서 설정)
+REPORT_DAYS = int(os.environ.get("REPORT_DAYS", "0") or 0)
+
+
+def build_report(turns, days):
+    today = datetime.now().date()
+    by_date = {}
+    for t in sorted(turns, key=lambda t: t["turnDateTime"]):
+        d = datetime.strptime(t["turnDate"], "%Y%m%d").date()
+        if 0 <= (d - today).days < days:
+            mark = "❌" if t.get("soldOutYn") == "Y" else "✅"
+            by_date.setdefault(t["turnDateView"], []).append(f"{t['turnTimeView']}{mark}")
+    if not by_date:
+        return f"📋 [{datetime.now():%H:%M}] 오늘부터 {days}일 내 회차 없음"
+    lines = [f"📋 **[{datetime.now():%H:%M}] {days}일치 현황** (❌매진 ✅가능)"]
+    for date, items in by_date.items():
+        lines.append(f"**{date}** " + " ".join(items))
+    msg = "\n".join(lines)
+    return msg if len(msg) <= 1900 else msg[:1890] + "\n…(생략)"
+
+
+def build_vacancy_msg(turns):
+    lines = [f"• {t['turnDateView']} {t['turnTimeView']}"
+             for t in sorted(turns, key=lambda t: t["turnDateTime"])]
+    return (
+        "🎟️ **빈자리 발생!**\n"
+        + "\n".join(lines)
+        + f"\n\n👉 **[예매하러 가기]({BOOK_URL})**"
+        + "\n(로그인 후 해당 날짜·회차 선택)"
+    )
 
 
 def check(prev_open):
@@ -96,13 +127,13 @@ def check(prev_open):
         prev_open = set()  # 처음 볼 때 이미 열려 있으면 바로 알림
     newly = [t for k, t in now_open.items() if k not in prev_open]
     if newly:
-        lines = [f"• {t['turnDateView']} {t['turnTimeView']}"
-                 for t in sorted(newly, key=lambda t: t["turnDateTime"])]
-        msg = "🎟️ **빈자리 발생!**\n" + "\n".join(lines) + f"\n{BOOK_URL}"
+        msg = build_vacancy_msg(newly)
         log(msg.replace("\n", " | "))
         notify(msg)
     else:
         log(f"변화 없음 (예매가능 {len(now_open)}개)")
+    if REPORT_DAYS > 0:
+        notify(build_report(turns, REPORT_DAYS))
     return set(now_open)
 
 
@@ -137,6 +168,14 @@ def run_loop():
 
 
 def main():
+    if "--test-vacancy" in sys.argv:
+        sample = [
+            {"turnDateView": "2026.11.30", "turnTimeView": "14:00", "turnDateTime": "2026-11-30 14:00:00"},
+            {"turnDateView": "2026.12.02", "turnTimeView": "18:30", "turnDateTime": "2026-12-02 18:30:00"},
+        ]
+        notify("🧪 **[테스트] 실제 빈자리 아님**\n" + build_vacancy_msg(sample))
+        log("빈자리 테스트 알림 전송 완료")
+        return
     if "--test" in sys.argv:
         notify("✅ 빈자리 알림 테스트 메시지입니다.")
         log("테스트 알림 전송 완료")
