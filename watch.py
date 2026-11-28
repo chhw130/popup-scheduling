@@ -174,12 +174,45 @@ def safe_notify(text):
         log(f"디스코드 전송 실패: {e}")
 
 
+def short_error(e):
+    """자주 나는 오류를 짧은 한국어 설명으로"""
+    m = str(e)
+    if "Errno 8" in m or "nodename nor servname" in m or "Name or service not known" in m:
+        return "DNS 실패 (인터넷 끊김)"
+    if "timed out" in m:
+        return "응답 시간 초과"
+    if "HTTP Error" in m:
+        return m.replace("HTTP Error", "HTTP")[:40]
+    return m[:40]
+
+
+def build_error_table(runs):
+    """연속된 같은 오류를 한 줄로 묶어 디스코드 코드블록 표로"""
+    if not runs:
+        return "✅ 오류 없음"
+    rows = []
+    for r in runs:
+        when = r["start"].strftime("%H:%M:%S")
+        if r["end"] != r["start"]:
+            when += "~" + r["end"].strftime("%H:%M:%S")
+        rows.append((when, r["count"], r["msg"]))
+    w0 = max(len(x[0]) for x in rows)
+    # 한글은 고정폭 글꼴에서 2칸이라 헤더 패딩을 따로 맞춤
+    lines = [f"{'시각':<{w0 - 2}}   횟수  오류", "-" * (w0 + 26)]
+    lines += [f"{a:<{w0}}  {b:>3}회  {c}" for a, b, c in rows]
+    table = "\n".join(lines)
+    if len(table) > 1500:
+        table = table[:1500] + "\n…(생략)"
+    return f"⚠️ 오류 {len(runs)}건\n```\n{table}\n```"
+
+
 def run_loop():
-    """로컬용: 계속 감시 + HEARTBEAT_HOURS마다 생존 신호"""
+    """로컬용: 계속 감시 + HEARTBEAT_HOURS마다 생존 신호(오류 내역 표 포함)"""
     prev = None
     fail = 0
     ok_count = err_count = 0
-    last_err = ""
+    err_runs = []      # 이번 하트비트 구간의 오류 묶음: {start, end, count, msg}
+    in_error = False   # 직전 확인이 실패였는지 (연속 오류 묶기용)
     started = last_hb = time.time()  # 벽시계 기준이라 잠자기 후 깨어나면 바로 하트비트 판단
     last_check = None
     safe_notify(f"🟢 빈자리 감시 시작 ({datetime.now():%m-%d %H:%M}) — "
@@ -195,11 +228,18 @@ def run_loop():
             prev = check(prev)
             fail = 0
             ok_count += 1
+            in_error = False
         except Exception as e:  # 네트워크 오류 등
             fail += 1
             err_count += 1
-            last_err = str(e)
             log(f"오류 {fail}회: {e}")
+            msg, t = short_error(e), datetime.now()
+            if in_error and err_runs and err_runs[-1]["msg"] == msg:
+                err_runs[-1]["end"] = t
+                err_runs[-1]["count"] += 1
+            else:
+                err_runs.append({"start": t, "end": t, "count": 1, "msg": msg})
+            in_error = True
             if fail == 5:
                 safe_notify(f"⚠️ 빈자리 감시가 연속 5회 실패했습니다: {e}")
 
@@ -208,14 +248,14 @@ def run_loop():
             up_h = (time.time() - started) / 3600
             msg = (f"💓 **작동 중** ({datetime.now():%m-%d %H:%M}, 가동 {up_h:.1f}시간)\n"
                    f"최근 {HEARTBEAT_HOURS:g}시간: 확인 성공 {ok_count}회 / 실패 {err_count}회\n"
-                   f"현재 예매가능 회차: {open_n}개")
-            if err_count and last_err:
-                msg += f"\n마지막 오류: {last_err[:200]}"
+                   f"현재 예매가능 회차: {open_n}개\n"
+                   + build_error_table(err_runs))
             safe_notify(msg)
             log("하트비트 전송")
             last_hb = time.time()
             ok_count = err_count = 0
-            last_err = ""
+            err_runs = []
+            in_error = False
 
         time.sleep(random.uniform(INTERVAL_MIN, INTERVAL_MAX))
 
