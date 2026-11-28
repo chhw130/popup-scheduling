@@ -1,0 +1,35 @@
+name: seat-watch
+
+on:
+  workflow_dispatch:        # cron-job.org가 1분마다 이걸 호출
+  schedule:
+    - cron: "*/10 * * * *"  # 예비용 (GitHub 자체 cron은 지연이 심함)
+
+concurrency:
+  group: seat-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: seat-state-${{ github.run_id }}
+          restore-keys: seat-state-
+
+      - name: Check seats
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 watch.py --once
+
+      - name: Save state
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: seat-state-${{ github.run_id }}
