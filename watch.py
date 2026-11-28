@@ -8,6 +8,7 @@
   python3 watch.py --test-vacancy  # 빈자리 알림 예시 메시지 전송 (--mention 붙이면 @everyone 포함)
   python3 watch.py --once     # 1회 확인 (GitHub Actions용, state.json에 상태 저장)
 """
+import gzip
 import json
 import os
 import random
@@ -29,7 +30,8 @@ BOOK_URL = (
     "https://popcondplay.ustraticket.com/product/ticket/view"
     "?productMasterCode=1056&salePatternCode=1&alive=true"
 )
-INTERVAL = 60  # 초. 너무 줄이지 마세요 (응답이 1.7MB라 서버 부담 + 차단 위험)
+# 확인 간격(초): 매번 MIN~MAX 사이 무작위. 20초 아래로 줄이지 말 것 (집 IP 차단 위험)
+INTERVAL_MIN, INTERVAL_MAX = 20, 40
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
@@ -65,12 +67,16 @@ def fetch_turns():
         headers={
             "User-Agent": UA,
             "Accept": "*/*",
+            "Accept-Encoding": "gzip",  # 1.65MB -> 약 19KB
             "X-Requested-With": "XMLHttpRequest",
             "Referer": BOOK_URL,
         },
     )
     with urllib.request.urlopen(req, timeout=30, context=CTX) as r:
-        body = json.load(r)
+        raw = r.read()
+        if r.headers.get("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        body = json.loads(raw)
     if body.get("resultCode") != "0000":
         raise RuntimeError(f"API 오류: {body.get('resultCode')} {body.get('resultMessage')}")
     return body["data"]
@@ -181,7 +187,7 @@ def run_loop():
     while True:
         now_ts = time.time()
         # 확인 간격이 비정상적으로 벌어졌으면 (잠자기 등) 알림
-        if last_check and now_ts - last_check > INTERVAL * 5:
+        if last_check and now_ts - last_check > 300:
             gap = int((now_ts - last_check) / 60)
             safe_notify(f"⏸️ 약 {gap}분간 감시가 멈춰 있었습니다 (잠자기 등). 지금 재개합니다.")
         last_check = now_ts
@@ -211,7 +217,7 @@ def run_loop():
             ok_count = err_count = 0
             last_err = ""
 
-        time.sleep(INTERVAL + random.uniform(0, 10))
+        time.sleep(random.uniform(INTERVAL_MIN, INTERVAL_MAX))
 
 
 def main():

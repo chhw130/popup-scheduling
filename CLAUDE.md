@@ -32,7 +32,8 @@ GET https://popcondplay.ustraticket.com/api/public/product/ticket/turn/info
 
 ## 동작
 
-- 60~70초 간격(지터 포함)으로 조회. 응답이 커서 간격을 더 줄이지 않는다.
+- 20~40초 사이 무작위 간격으로 조회 (`INTERVAL_MIN`, `INTERVAL_MAX`). 20초 아래로는 줄이지 않는다 (집 IP가 차단되면 브라우저 예매도 막힘).
+- `Accept-Encoding: gzip`으로 받는다 (응답 1.65MB → 약 19KB).
 - `soldOutYn != "Y"`로 **새로 바뀐** 회차만 알림 (다시 매진됐다가 풀리면 재알림)
 - 시작 시점에 이미 열려 있는 회차도 알림
 - 빈자리 알림에만 `@everyone` 멘션 (`allowed_mentions`로 다른 메시지는 핑 안 감)
