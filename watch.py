@@ -32,6 +32,22 @@ UA = (
 )
 _CA = "/etc/ssl/cert.pem"  # macOS 시스템 인증서 (python.org 파이썬 SSL 오류 방지)
 CTX = ssl.create_default_context(cafile=_CA if os.path.exists(_CA) else None)
+
+
+def _load_dotenv():
+    """같은 폴더의 .env 파일(KEY=VALUE)을 환경변수로 읽기 (이미 있으면 유지)"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip("'\""))
+
+
+_load_dotenv()
 WEBHOOK = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
 
 
