@@ -106,6 +106,8 @@ STATE_FILE = os.environ.get("STATE_FILE", "state.json")
 # 테스트용: N>0이면 매 확인마다 오늘부터 N일치 회차 현황을 디스코드로 보냄 (.env에서 설정)
 REPORT_DAYS = int(os.environ.get("REPORT_DAYS", "0") or 0)
 # 작동 확인(하트비트) 메시지 주기(시간). 0이면 끔
+# 연속 N회 이상 실패했다가 성공하면 복구 알림 (짧은 일시 오류는 무시)
+RECOVERY_MIN_FAILS = 3
 HEARTBEAT_HOURS = float(os.environ.get("HEARTBEAT_HOURS", "3") or 0)
 
 
@@ -213,6 +215,8 @@ def run_loop():
     ok_count = err_count = 0
     err_runs = []      # 이번 하트비트 구간의 오류 묶음: {start, end, count, msg}
     in_error = False   # 직전 확인이 실패였는지 (연속 오류 묶기용)
+    outage_start = None  # 연속 실패가 시작된 시각 (복구 알림용)
+    outage_err = ""
     started = last_hb = time.time()  # 벽시계 기준이라 잠자기 후 깨어나면 바로 하트비트 판단
     last_check = None
     safe_notify(f"🟢 빈자리 감시 시작 ({datetime.now():%m-%d %H:%M}) — "
@@ -226,7 +230,16 @@ def run_loop():
         last_check = now_ts
         try:
             prev = check(prev)
+            # 연속 실패 뒤 복구되면 알림 (끊긴 동안엔 디스코드로도 못 보내므로)
+            if fail >= RECOVERY_MIN_FAILS and outage_start:
+                now = datetime.now()
+                mins = int((now - outage_start).total_seconds() // 60)
+                safe_notify(f"🔌 **연결 복구** — 약 {mins}분간 확인 실패 "
+                            f"({outage_start:%H:%M}~{now:%H:%M}, {fail}회, {outage_err})\n"
+                            f"그 사이 빈자리 확인을 못 했습니다. 지금부터 정상 감시합니다.")
+                log(f"복구 알림 전송 ({mins}분, {fail}회)")
             fail = 0
+            outage_start = None
             ok_count += 1
             in_error = False
         except Exception as e:  # 네트워크 오류 등
@@ -234,6 +247,8 @@ def run_loop():
             err_count += 1
             log(f"오류 {fail}회: {e}")
             msg, t = short_error(e), datetime.now()
+            if fail == 1:
+                outage_start, outage_err = t, msg
             if in_error and err_runs and err_runs[-1]["msg"] == msg:
                 err_runs[-1]["end"] = t
                 err_runs[-1]["count"] += 1

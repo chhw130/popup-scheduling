@@ -38,6 +38,7 @@ GET https://popcondplay.ustraticket.com/api/public/product/ticket/turn/info
 - 시작 시점에 이미 열려 있는 회차도 알림
 - 빈자리 알림에만 `@everyone` 멘션 (`allowed_mentions`로 다른 메시지는 핑 안 감)
 - 연속 5회 실패 시 디스코드로 경고
+- 연속 3회 이상 실패했다가 다시 성공하면 🔌 복구 알림 (끊긴 시각~복구 시각, 횟수, 원인). 인터넷이 끊긴 동안엔 경고·하트비트가 전송되지 않으므로 이걸로 사후 확인
 
 실행 모드:
 ```bash
