@@ -139,6 +139,37 @@ def build_vacancy_msg(turns):
     )
 
 
+SHIFTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shifts.json")
+
+
+def load_shifts():
+    """근무표(shifts.json). 없거나 깨졌으면 필터 없이 전부 알림"""
+    try:
+        with open(SHIFTS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return d.get("rules", {}), d.get("shifts", {})
+    except FileNotFoundError:
+        return {}, {}
+    except Exception as e:
+        log(f"shifts.json 읽기 실패, 필터 없이 알림: {e}")
+        return {}, {}
+
+
+def shift_allows(t, rules, shifts):
+    """그날 근무 규칙상 이 회차를 알릴지. (허용 여부, 근무코드)"""
+    date = f"{t['turnDate'][:4]}-{t['turnDate'][4:6]}-{t['turnDate'][6:8]}"
+    code = shifts.get(date)
+    rule = rules.get(code) if code else None
+    if not rule:
+        return True, code
+    tm = t["turnTimeView"]  # "HH:MM" 형식이라 문자열 비교 가능
+    if "from" in rule and tm < rule["from"]:
+        return False, code
+    if "before" in rule and tm >= rule["before"]:
+        return False, code
+    return True, code
+
+
 def check(prev_open):
     """한 번 조회해서 새로 열린 회차를 알리고, 현재 예매가능 turnSequence 집합을 반환"""
     turns = fetch_turns()
@@ -147,6 +178,16 @@ def check(prev_open):
         log(f"감시 시작: 회차 {len(turns)}개, 현재 예매가능 {len(now_open)}개")
         prev_open = set()  # 처음 볼 때 이미 열려 있으면 바로 알림
     newly = [t for k, t in now_open.items() if k not in prev_open]
+    if newly:
+        rules, shifts = load_shifts()  # 매번 읽어서 근무표 수정 시 재시작 불필요
+        kept = []
+        for t in newly:
+            ok, code = shift_allows(t, rules, shifts)
+            if ok:
+                kept.append(t)
+            else:
+                log(f"근무({code})로 알림 제외: {t['turnDateView']} {t['turnTimeView']}")
+        newly = kept
     if newly:
         msg = build_vacancy_msg(newly)
         log(msg.replace("\n", " | "))
