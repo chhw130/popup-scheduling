@@ -170,6 +170,16 @@ def shift_allows(t, rules, shifts):
     return True, code
 
 
+def build_conflict_msg(items):
+    lines = [f"• {t['turnDateView']} {t['turnTimeView']} ({code} 근무)"
+             for t, code in sorted(items, key=lambda x: x[0]["turnDateTime"])]
+    return (
+        "🔕 **빈자리 발생 (근무와 겹침)**\n"
+        + "\n".join(lines)
+        + f"\n[예매 페이지]({RESERVE_URL})"
+    )
+
+
 def check(prev_open):
     """한 번 조회해서 새로 열린 회차를 알리고, 현재 예매가능 turnSequence 집합을 반환"""
     turns = fetch_turns()
@@ -180,18 +190,21 @@ def check(prev_open):
     newly = [t for k, t in now_open.items() if k not in prev_open]
     if newly:
         rules, shifts = load_shifts()  # 매번 읽어서 근무표 수정 시 재시작 불필요
-        kept = []
+        kept, conflict = [], []
         for t in newly:
             ok, code = shift_allows(t, rules, shifts)
             if ok:
                 kept.append(t)
             else:
-                log(f"근무({code})로 알림 제외: {t['turnDateView']} {t['turnTimeView']}")
-        newly = kept
-    if newly:
-        msg = build_vacancy_msg(newly)
-        log(msg.replace("\n", " | "))
-        notify(msg, mention_everyone=True)
+                conflict.append((t, code))
+        if kept:  # 갈 수 있는 회차: @everyone 멘션
+            msg = build_vacancy_msg(kept)
+            log(msg.replace("\n", " | "))
+            notify(msg, mention_everyone=True)
+        if conflict:  # 근무와 겹치는 회차: 멘션 없이 참고용으로만
+            msg = build_conflict_msg(conflict)
+            log(msg.replace("\n", " | "))
+            notify(msg)
     else:
         log(f"변화 없음 (예매가능 {len(now_open)}개)")
     if REPORT_DAYS > 0:
